@@ -4,8 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +49,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.rememberScaffoldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -70,6 +74,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -97,6 +104,10 @@ import com.huanchengfly.tieba.post.getInt
 import com.huanchengfly.tieba.post.models.ForumHistoryExtra
 import com.huanchengfly.tieba.post.models.database.History
 import com.huanchengfly.tieba.post.toastShort
+import com.huanchengfly.tieba.post.ui.common.anim.ProvideAnimatedVisibilityScope
+import com.huanchengfly.tieba.post.ui.common.anim.ProvideSharedTransitionSource
+import com.huanchengfly.tieba.post.ui.common.anim.SharedForumTransitionTracker
+import com.huanchengfly.tieba.post.ui.common.anim.sharedForumDetailBounds
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.page.LocalNavigator
 import com.huanchengfly.tieba.post.ui.page.ProvideNavigator
@@ -108,6 +119,7 @@ import com.huanchengfly.tieba.post.ui.page.forum.generaltablist.GeneralTabListUi
 import com.huanchengfly.tieba.post.ui.page.forum.threadlist.ForumThreadListPage
 import com.huanchengfly.tieba.post.ui.page.forum.threadlist.ForumThreadListType
 import com.huanchengfly.tieba.post.ui.page.forum.threadlist.ForumThreadListUiEvent
+import com.huanchengfly.tieba.post.ui.page.photoview.LocalPhotoViewerController
 import com.huanchengfly.tieba.post.ui.widgets.compose.Avatar
 import com.huanchengfly.tieba.post.ui.widgets.compose.AvatarPlaceholder
 import com.huanchengfly.tieba.post.ui.widgets.compose.BackNavigationIcon
@@ -394,7 +406,8 @@ private suspend fun sendToDesktop(
 fun ForumPage(
     forumName: String,
     viewModel: ForumViewModel = pageViewModel(),
-    navigator: DestinationsNavigator
+    navigator: DestinationsNavigator,
+    animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
     val context = LocalContext.current
     LazyLoad(loaded = viewModel.initialized) {
@@ -649,9 +662,33 @@ fun ForumPage(
         } else context.toastShort(R.string.toast_add_thread_failed)
     }
 
+    val sharedForumKey = rememberSaveable(forumName) {
+        SharedForumTransitionTracker.latestKeyFor(forumName).orEmpty()
+    }.takeIf { it.isNotEmpty() }
+    val isPhotoViewerOpen = LocalPhotoViewerController.current?.activeRequest != null
+    BackHandler(enabled = sharedForumKey != null && !isPhotoViewerOpen) {
+        navigator.navigateUp()
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, forumName, sharedForumKey) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_DESTROY && sharedForumKey != null) {
+                SharedForumTransitionTracker.release(forumName, sharedForumKey)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     ProvideNavigator(navigator = navigator) {
+        ProvideAnimatedVisibilityScope(animatedVisibilityScope) {
         StateScreen(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .sharedForumDetailBounds(sharedForumKey)
+                .background(ExtendedTheme.colors.background),
             isEmpty = forumInfo == null,
             isError = isError,
             isLoading = isLoading,
@@ -1118,6 +1155,7 @@ fun ForumPage(
                                     verticalAlignment = Alignment.Top,
                                     userScrollEnabled = true,
                                 ) { pageIndex ->
+                                    ProvideSharedTransitionSource("forum_${forumName}_$pageIndex") {
                                     when {
                                         hasHotTab && pageIndex == hotIndex -> ForumThreadListPage(
                                             forumId = forumInfo!!.get { id },
@@ -1149,12 +1187,14 @@ fun ForumPage(
                                             }
                                         }
                                     }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 }

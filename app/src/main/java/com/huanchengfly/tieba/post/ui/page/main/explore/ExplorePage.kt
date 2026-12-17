@@ -68,6 +68,7 @@ import com.huanchengfly.tieba.post.R
 import com.huanchengfly.tieba.post.arch.GlobalEvent
 import com.huanchengfly.tieba.post.arch.emitGlobalEvent
 import com.huanchengfly.tieba.post.arch.onGlobalEvent
+import com.huanchengfly.tieba.post.ui.common.anim.ProvideSharedTransitionSource
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.page.LocalNavigator
 import com.huanchengfly.tieba.post.ui.page.destinations.SearchPageDestination
@@ -368,7 +369,9 @@ fun ExplorePage() {
             verticalAlignment = Alignment.Top,
             userScrollEnabled = true,
         ) {
-            pages[it].content()
+            ProvideSharedTransitionSource("explore_${pages[it].id}") {
+                pages[it].content()
+            }
         }
     }
 }

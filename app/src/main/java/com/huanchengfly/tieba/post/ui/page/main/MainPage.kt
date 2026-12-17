@@ -3,6 +3,7 @@ package com.huanchengfly.tieba.post.ui.page.main
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.EaseInCubic
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.animateFloatAsState
@@ -66,6 +67,7 @@ import com.huanchengfly.tieba.post.arch.emitGlobalEvent
 import com.huanchengfly.tieba.post.arch.pageViewModel
 import com.huanchengfly.tieba.post.rememberPreferenceAsState
 import com.huanchengfly.tieba.post.ui.common.anim.MotionTokens
+import com.huanchengfly.tieba.post.ui.common.anim.ProvideAnimatedVisibilityScope
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.windowsizeclass.WindowHeightSizeClass
 import com.huanchengfly.tieba.post.ui.common.windowsizeclass.WindowWidthSizeClass
@@ -143,6 +145,7 @@ private fun NavigationWrapper(
 @Composable
 fun MainPage(
     navigator: DestinationsNavigator,
+    animatedVisibilityScope: AnimatedVisibilityScope,
     viewModel: MainViewModel = pageViewModel<MainUiIntent, MainViewModel>(emptyList()),
 ) {
     val windowSizeClass = LocalWindowSizeClass.current
@@ -383,6 +386,7 @@ fun MainPage(
         label = "dockHideProgress"
     )
     ProvideNavigator(navigator = navigator) {
+        ProvideAnimatedVisibilityScope(animatedVisibilityScope) {
         NavigationWrapper(
             currentPosition = safeCurrentPosition,
             onChangePosition = onChangePosition,
@@ -468,6 +472,7 @@ fun MainPage(
                     }
                 }
             }
+        }
         }
     }
     BackHandler(enabled = currentPosition != 0) {

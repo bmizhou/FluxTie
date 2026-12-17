@@ -1,6 +1,8 @@
 package com.huanchengfly.tieba.post.ui.page.thread
 
 import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,7 +11,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +74,7 @@ import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material.rememberModalBottomSheetState
 import androidx.compose.material.rememberScaffoldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -77,12 +82,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
@@ -121,10 +131,14 @@ import com.huanchengfly.tieba.post.models.ThreadHistoryInfoBean
 import com.huanchengfly.tieba.post.models.database.History
 import com.huanchengfly.tieba.post.toJson
 import com.huanchengfly.tieba.post.toastShort
+import com.huanchengfly.tieba.post.ui.common.MemeContentRender
 import com.huanchengfly.tieba.post.ui.common.PbContentRender
 import com.huanchengfly.tieba.post.ui.common.PicContentRender
 import com.huanchengfly.tieba.post.ui.common.PbContentText
 import com.huanchengfly.tieba.post.ui.common.PicWaterfallContentRender
+import com.huanchengfly.tieba.post.ui.common.anim.ProvideAnimatedVisibilityScope
+import com.huanchengfly.tieba.post.ui.common.anim.SharedThreadTransitionTracker
+import com.huanchengfly.tieba.post.ui.common.anim.sharedThreadDetailBounds
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.theme.compose.invertChipBackground
 import com.huanchengfly.tieba.post.ui.common.theme.compose.invertChipContent
@@ -140,6 +154,7 @@ import com.huanchengfly.tieba.post.ui.page.destinations.ReplyPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.SubPostsSheetPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.ThreadPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.UserProfilePageDestination
+import com.huanchengfly.tieba.post.ui.page.photoview.LocalPhotoViewerController
 import com.huanchengfly.tieba.post.ui.widgets.compose.AgreeHeart
 import com.huanchengfly.tieba.post.ui.widgets.compose.RollingCount
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -165,6 +180,7 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.LongClickMenu
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyBackHandler
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyLazyColumn
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyScaffold
+import com.huanchengfly.tieba.post.ui.widgets.compose.NetworkImage
 import com.huanchengfly.tieba.post.ui.widgets.compose.OriginThreadCard
 import com.huanchengfly.tieba.post.ui.widgets.compose.PromptDialog
 import com.huanchengfly.tieba.post.ui.widgets.compose.Sizes
@@ -524,6 +540,7 @@ private fun ThreadLoadMoreIndicator(
 fun ThreadPage(
     threadId: Long,
     navigator: DestinationsNavigator,
+    animatedVisibilityScope: AnimatedVisibilityScope,
     forumId: Long? = null,
     postId: Long = 0,
     seeLz: Boolean = false,
@@ -1385,9 +1402,36 @@ fun ThreadPage(
         }
     }
 
+    val sharedTransitionKey = rememberSaveable(threadId) {
+        SharedThreadTransitionTracker.latestKeyFor(threadId).orEmpty()
+    }.takeIf { it.isNotEmpty() }
+    val isPhotoViewerOpen = LocalPhotoViewerController.current?.activeRequest != null
+    // 位于页面顶部、后于 NavHost 的 PredictiveBackHandler 注册（且先于页内弹窗 MyBackHandler），
+    // 确保一镜到底打开的帖子页侧滑返回时优先直接弹栈缩回原卡片，不触发预测性返回冲突；
+    // 全屏看图层打开时自动让位给看图层关闭。
+    BackHandler(enabled = sharedTransitionKey != null && !isPhotoViewerOpen) {
+        navigator.navigateUp()
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, threadId, sharedTransitionKey) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_DESTROY && sharedTransitionKey != null) {
+                SharedThreadTransitionTracker.release(threadId, sharedTransitionKey)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     ProvideNavigator(navigator = navigator) {
-        StateScreen(
-            modifier = Modifier.fillMaxSize(),
+        ProvideAnimatedVisibilityScope(animatedVisibilityScope) {
+            StateScreen(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .sharedThreadDetailBounds(sharedTransitionKey)
+                    .background(ExtendedTheme.colors.background),
             isEmpty = isEmpty,
             isError = isError,
             isLoading = isRefreshing,
@@ -1978,6 +2022,7 @@ fun ThreadPage(
                 }
             }
         }
+        }
     }
 }
 
@@ -2353,6 +2398,7 @@ fun PostCard(
                                     SubPostItem(
                                         subPostList = item.subPost,
                                         subPostContent = item.subPostContent,
+                                        mediaRenders = item.mediaRenders,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 12.dp),
@@ -2395,6 +2441,7 @@ fun PostCard(
 private fun SubPostItem(
     subPostList: ImmutableHolder<SubPostList>,
     subPostContent: AnnotatedString,
+    mediaRenders: ImmutableList<PbContentRender> = persistentListOf(),
     modifier: Modifier = Modifier,
     onReplyClick: ((SubPostList) -> Unit)?,
     onOpenSubPosts: (Long) -> Unit,
@@ -2450,22 +2497,71 @@ private fun SubPostItem(
         }
     ) {
         ProvideTextStyle(value = MaterialTheme.typography.body2.copy(color = ExtendedTheme.colors.text)) {
-            PbContentText(
-                text = subPostContent,
-                modifier = modifier,
-                fontSize = 13.sp,
-                emoticonSize = 0.9f,
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 4,
-                lineSpacing = 0.4.sp,
-                inlineContent = mapOf(
-                    "Lz" to buildChipInlineContent(
-                        stringResource(id = R.string.tip_lz),
-                        backgroundColor = ExtendedTheme.colors.textSecondary.copy(alpha = 0.1f),
-                        color = ExtendedTheme.colors.textSecondary
-                    ),
+            Column(modifier = modifier) {
+                PbContentText(
+                    text = subPostContent,
+                    fontSize = 13.sp,
+                    emoticonSize = 0.9f,
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 4,
+                    lineSpacing = 0.4.sp,
+                    inlineContent = mapOf(
+                        "Lz" to buildChipInlineContent(
+                            stringResource(id = R.string.tip_lz),
+                            backgroundColor = ExtendedTheme.colors.textSecondary.copy(alpha = 0.1f),
+                            color = ExtendedTheme.colors.textSecondary
+                        ),
+                    )
                 )
-            )
+                if (mediaRenders.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        mediaRenders.fastForEach { media ->
+                            when (media) {
+                                is PicContentRender -> {
+                                    val ratio = if (media.width > 0 && media.height > 0) {
+                                        (media.width * 1f / media.height).coerceIn(0.6f, 2.0f)
+                                    } else 1f
+                                    NetworkImage(
+                                        imageUri = media.picUrl,
+                                        contentDescription = stringResource(id = R.string.desc_image),
+                                        modifier = Modifier
+                                            .height(80.dp)
+                                            .aspectRatio(ratio)
+                                            .clip(RoundedCornerShape(8.dp)),
+                                        photoViewData = media.photoViewData,
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
+
+                                is MemeContentRender -> {
+                                    val ratio = if (media.width > 0 && media.height > 0) {
+                                        (media.width * 1f / media.height).coerceIn(0.6f, 2.0f)
+                                    } else 1f
+                                    NetworkImage(
+                                        imageUri = media.picUrl,
+                                        contentDescription = stringResource(id = R.string.emoticon, ""),
+                                        modifier = Modifier
+                                            .height(64.dp)
+                                            .aspectRatio(ratio)
+                                            .clip(RoundedCornerShape(6.dp)),
+                                        photoViewData = media.photoViewData,
+                                        contentScale = ContentScale.Fit,
+                                        skipNetworkCheck = true,
+                                    )
+                                }
+
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -62,7 +62,7 @@ android {
     buildToolsVersion = "36.0.0"
     compileSdk = 37
     defaultConfig {
-        applicationId = "com.makise.fluxtie"
+        applicationId = "com.bmizhou.fluxtie"
         minSdk = 23
         //noinspection OldTargetApi
         targetSdk = 37

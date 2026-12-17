@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -60,6 +61,7 @@ import com.huanchengfly.tieba.post.goToActivity
 import com.huanchengfly.tieba.post.models.PhotoViewData
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.windowsizeclass.WindowWidthSizeClass
+import com.huanchengfly.tieba.post.ui.page.photoview.LocalPhotoViewerController
 import com.huanchengfly.tieba.post.ui.page.photoview.PhotoViewActivity
 import com.huanchengfly.tieba.post.ui.page.photoview.PhotoViewActivity.Companion.EXTRA_PHOTO_VIEW_DATA
 import com.huanchengfly.tieba.post.utils.ImageUtil
@@ -238,6 +240,8 @@ fun NetworkImage(
     enablePreview: Boolean = false,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val photoViewerController = LocalPhotoViewerController.current
 
     var shouldLoad by remember { mutableStateOf(shouldLoadImage(context, skipNetworkCheck)) }
     val enableClick = remember(photoViewData, shouldLoad) { photoViewData != null || !shouldLoad }
@@ -306,11 +310,31 @@ fun NetworkImage(
                             if (!shouldLoad) {
                                 shouldLoad = true
                             } else if (photoViewData != null) {
-                                context.goToActivity<PhotoViewActivity> {
-                                    putExtra(
-                                        EXTRA_PHOTO_VIEW_DATA,
-                                        photoViewData
+                                if (photoViewerController != null) {
+                                    val rect = if (layoutSize.width > 0 && layoutSize.height > 0) {
+                                        Rect(
+                                            left = layoutOffset.x,
+                                            top = layoutOffset.y,
+                                            right = layoutOffset.x + layoutSize.width,
+                                            bottom = layoutOffset.y + layoutSize.height,
+                                        )
+                                    } else null
+                                    val cornerPx = with(density) { context.appPreferences.radius.dp.toPx() }
+                                    val aspect = if (imageAspectRatio > 0f) 1f / imageAspectRatio else 0f
+                                    photoViewerController.open(
+                                        data = photoViewData,
+                                        previewImageUri = imageUri,
+                                        sourceRect = rect,
+                                        sourceCornerRadiusPx = cornerPx,
+                                        sourceAspectRatio = aspect,
                                     )
+                                } else {
+                                    context.goToActivity<PhotoViewActivity> {
+                                        putExtra(
+                                            EXTRA_PHOTO_VIEW_DATA,
+                                            photoViewData
+                                        )
+                                    }
                                 }
                             }
                         }

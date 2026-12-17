@@ -352,6 +352,7 @@ private fun ThreadList(
                             onClickReply = onItemReplyClicked,
                             onAgree = onAgree,
                             onClickUser = onUserClicked,
+                            showForumInfo = false,
                         )
                     }
                 }

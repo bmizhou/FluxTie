@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.geometry.Rect
 
 /**
  * 全项目动效口径单一来源（MotionTokens）。
@@ -28,6 +29,20 @@ object MotionTokens {
     /** 交接位移/缩放（启动屏 Logo 收束）。 */
     const val DurationHandover = 260
 
+    /** 共享元素一镜到底背景纵深缩放时长。 */
+    const val DurationSharedContainer = 260
+
+    /** 共享元素一镜到底前景错峰淡入时长与延迟。 */
+    const val DurationSharedFadeIn = 150
+    const val DurationSharedFadeDelay = 50
+
+    /** 共享元素一镜到底前景快速淡出时长（避免新旧内容重叠重影）。 */
+    const val DurationSharedFadeOut = 90
+
+    /** 共享元素一镜到底底层列表淡入/淡出时长。 */
+    const val DurationSharedBgFadeIn = 200
+    const val DurationSharedBgFadeOut = 180
+
     /** 进入：强调减速（快起步、缓收尾）。 */
     val EasingEnter = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
@@ -40,4 +55,8 @@ object MotionTokens {
     /** 无回弹快速落定（Dock 指示器、槽位对齐）。 */
     fun <T> springSnap(): SpringSpec<T> =
         spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1000f)
+
+    /** 一镜到底共享元素容器展开/收回弹簧（干脆利落、自然阻尼、无多余回弹）。 */
+    fun springSharedBounds(): SpringSpec<Rect> =
+        spring(dampingRatio = 0.88f, stiffness = 560f)
 }

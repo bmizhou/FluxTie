@@ -15,6 +15,8 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -25,6 +27,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
@@ -92,10 +96,19 @@ import com.huanchengfly.tieba.post.components.ClipBoardLinkDetector
 import com.huanchengfly.tieba.post.components.ClipBoardThreadLink
 import com.huanchengfly.tieba.post.services.NotifyJobService
 import com.huanchengfly.tieba.post.rememberPreferenceAsState
+import com.huanchengfly.tieba.post.ui.common.anim.LocalSharedTransitionScope
+import com.huanchengfly.tieba.post.ui.common.anim.MotionTokens
+import com.huanchengfly.tieba.post.ui.common.anim.SharedForumTransitionTracker
+import com.huanchengfly.tieba.post.ui.common.anim.SharedSearchTransitionTracker
+import com.huanchengfly.tieba.post.ui.common.anim.SharedThreadTransitionTracker
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
+import com.huanchengfly.tieba.post.ui.page.photoview.LocalPhotoViewerController
+import com.huanchengfly.tieba.post.ui.page.photoview.PhotoViewerController
+import com.huanchengfly.tieba.post.ui.page.photoview.PhotoViewerOverlay
 import com.huanchengfly.tieba.post.ui.page.NavGraphs
 import com.huanchengfly.tieba.post.ui.page.destinations.ForumPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.MainPageDestination
+import com.huanchengfly.tieba.post.ui.page.destinations.SearchPageDestination
 import com.huanchengfly.tieba.post.ui.page.destinations.ThreadPageDestination
 import com.huanchengfly.tieba.post.ui.page.main.MAIN_TAB_ID_NOTIFICATION
 import com.huanchengfly.tieba.post.ui.utils.DevicePosture
@@ -563,7 +576,7 @@ class MainActivityV2 : BaseComposeActivity() {
         }
     }
 
-    @OptIn(ExperimentalMaterialApi::class)
+    @OptIn(ExperimentalMaterialApi::class, ExperimentalSharedTransitionApi::class)
     @Composable
     override fun Content() {
         val okSignAlertDialogState = rememberDialogState()
@@ -618,53 +631,65 @@ class MainActivityV2 : BaseComposeActivity() {
 
                 navController.navigatorProvider += navigator
 
-                // 预测性返回开关:关闭时以高优先级回调接管返回,直接执行导航弹栈
-                // (无手势预览),系统级 predictive back 预览由 manifest 的
-                // enableOnBackInvokedCallback + navigation 库在开关开启时生效。
-                // 回调只在导航栈可弹时启用：栈底时放行系统返回，否则侧滑/返回键
-                // 会被这里的空 navigateUp() 吃掉，无法退出应用（issue #43）
                 val predictiveBack by rememberPreferenceAsState(
                     key = booleanPreferencesKey("predictive_back"),
                     defaultValue = true
                 )
-                if (!predictiveBack) {
-                    val backDispatcher = LocalOnBackPressedDispatcherOwner.current
-                    val backCallback = remember(navController) {
-                        object : OnBackPressedCallback(false) {
-                            override fun handleOnBackPressed() {
-                                navController.navigateUp()
-                            }
+
+                val photoViewerController = remember { PhotoViewerController() }
+
+                SharedTransitionLayout {
+                    CompositionLocalProvider(
+                        LocalNavController provides navController,
+                        LocalDestination provides currentDestination,
+                        LocalSharedTransitionScope provides this,
+                        LocalPhotoViewerController provides photoViewerController,
+                    ) {
+                        ModalBottomSheetLayout(
+                            bottomSheetNavigator = navigator,
+                            sheetShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+                            sheetBackgroundColor = ExtendedTheme.colors.windowBackground,
+                            scrimColor = Color.Black.copy(alpha = 0.32f),
+                        ) {
+                            DestinationsNavHost(
+                                navController = navController,
+                                navGraph = NavGraphs.root,
+                                engine = engine,
+                            )
                         }
-                    }
-                    val isAtRoot = currentDestination?.route == NavGraphs.root.startRoute.route
-                    SideEffect {
-                        backCallback.isEnabled = !isAtRoot
-                    }
-                    DisposableEffect(backDispatcher) {
-                        backDispatcher?.onBackPressedDispatcher?.addCallback(
-                            backDispatcher,
-                            backCallback
-                        )
-                        onDispose { backCallback.remove() }
+                        PhotoViewerOverlay(controller = photoViewerController)
                     }
                 }
 
-                CompositionLocalProvider(
-                    LocalNavController provides navController,
-                    LocalDestination provides currentDestination,
-                ) {
-                    ModalBottomSheetLayout(
-                        bottomSheetNavigator = navigator,
-                        sheetShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-                        sheetBackgroundColor = ExtendedTheme.colors.windowBackground,
-                        scrimColor = Color.Black.copy(alpha = 0.32f),
-                    ) {
-                        DestinationsNavHost(
-                            navController = navController,
-                            navGraph = NavGraphs.root,
-                            engine = engine,
-                        )
+                // 必须放在 DestinationsNavHost 之后注册：OnBackPressedDispatcher 为 LIFO 栈，
+                // 只有后于 NavHost 内部的 PredictiveBackHandler 注册，才能在关闭预测性返回
+                // 或处于一镜到底页面时真正优先接管返回，避免触发系统预测性返回手势。
+                val backDispatcher = LocalOnBackPressedDispatcherOwner.current
+                val backCallback = remember(navController) {
+                    object : OnBackPressedCallback(false) {
+                        override fun handleOnBackPressed() {
+                            navController.navigateUp()
+                        }
                     }
+                }
+                val isAtRoot = currentDestination?.route == NavGraphs.root.startRoute.route
+                val isPhotoViewerOpen = photoViewerController.activeRequest != null
+                val isSharedPageActive =
+                    (currentDestination?.route?.startsWith(ThreadPageDestination.baseRoute) == true &&
+                        SharedThreadTransitionTracker.hasAnyActive()) ||
+                    (currentDestination?.route?.startsWith(ForumPageDestination.baseRoute) == true &&
+                        SharedForumTransitionTracker.hasAnyActive()) ||
+                    (currentDestination?.route?.startsWith(SearchPageDestination.baseRoute) == true &&
+                        SharedSearchTransitionTracker.hasAnyActive())
+                SideEffect {
+                    backCallback.isEnabled = !isAtRoot && !isPhotoViewerOpen && (!predictiveBack || isSharedPageActive)
+                }
+                DisposableEffect(backDispatcher) {
+                    backDispatcher?.onBackPressedDispatcher?.addCallback(
+                        backDispatcher,
+                        backCallback
+                    )
+                    onDispose { backCallback.remove() }
                 }
 
                 SideEffect {
@@ -735,22 +760,78 @@ private object TiebaNavHostDefaults {
     private val FadeInSpec = tween<Float>(240, delayMillis = 60, easing = LinearOutSlowInEasing)
     private val FadeOutSpec = tween<Float>(120, easing = FastOutLinearInEasing)
 
+    private fun isSharedThreadTransition(route: String?): Boolean {
+        if (route == null) return false
+        return (route.startsWith(ThreadPageDestination.baseRoute) && SharedThreadTransitionTracker.hasAnyActive()) ||
+            (route.startsWith(ForumPageDestination.baseRoute) && SharedForumTransitionTracker.hasAnyActive()) ||
+            (route.startsWith(SearchPageDestination.baseRoute) && SharedSearchTransitionTracker.hasAnyActive())
+    }
+
     @Composable
     @OptIn(ExperimentalMaterialApi::class, ExperimentalAnimationApi::class)
     fun rememberNavHostEngine() = rememberAnimatedNavHostEngine(
         navHostContentAlignment = Alignment.TopStart,
         rootDefaultAnimations = RootNavGraphDefaultAnimations(
             enterTransition = {
-                slideInHorizontally(SlideSpec) { it / 4 } + fadeIn(FadeInSpec)
+                if (isSharedThreadTransition(targetState.destination.route)) {
+                    fadeIn(
+                        tween(
+                            durationMillis = MotionTokens.DurationSharedFadeIn,
+                            delayMillis = MotionTokens.DurationSharedFadeDelay,
+                            easing = MotionTokens.EasingEnter
+                        )
+                    )
+                } else {
+                    slideInHorizontally(SlideSpec) { it / 4 } + fadeIn(FadeInSpec)
+                }
             },
             exitTransition = {
-                slideOutHorizontally(SlideSpec) { -it / 6 } + fadeOut(FadeOutSpec)
+                if (isSharedThreadTransition(targetState.destination.route)) {
+                    scaleOut(
+                        targetScale = 0.96f,
+                        animationSpec = tween(
+                            durationMillis = MotionTokens.DurationSharedContainer,
+                            easing = MotionTokens.EasingStandard
+                        )
+                    ) + fadeOut(
+                        tween(
+                            durationMillis = MotionTokens.DurationSharedBgFadeOut,
+                            easing = MotionTokens.EasingExit
+                        )
+                    )
+                } else {
+                    slideOutHorizontally(SlideSpec) { -it / 6 } + fadeOut(FadeOutSpec)
+                }
             },
             popEnterTransition = {
-                slideInHorizontally(SlideSpec) { -it / 6 } + fadeIn(FadeInSpec)
+                if (isSharedThreadTransition(initialState.destination.route)) {
+                    scaleIn(
+                        initialScale = 0.96f,
+                        animationSpec = tween(
+                            durationMillis = MotionTokens.DurationSharedContainer,
+                            easing = MotionTokens.EasingEnter
+                        )
+                    ) + fadeIn(
+                        tween(
+                            durationMillis = MotionTokens.DurationSharedBgFadeIn,
+                            easing = MotionTokens.EasingEnter
+                        )
+                    )
+                } else {
+                    slideInHorizontally(SlideSpec) { -it / 6 } + fadeIn(FadeInSpec)
+                }
             },
             popExitTransition = {
-                slideOutHorizontally(SlideSpec) { it / 4 } + fadeOut(FadeOutSpec)
+                if (isSharedThreadTransition(initialState.destination.route)) {
+                    fadeOut(
+                        tween(
+                            durationMillis = MotionTokens.DurationSharedFadeOut,
+                            easing = MotionTokens.EasingExit
+                        )
+                    )
+                } else {
+                    slideOutHorizontally(SlideSpec) { it / 4 } + fadeOut(FadeOutSpec)
+                }
             },
         ),
     )

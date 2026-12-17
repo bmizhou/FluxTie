@@ -20,6 +20,7 @@ import com.huanchengfly.tieba.post.ui.common.VideoContentRender
 import com.huanchengfly.tieba.post.ui.common.VoiceContentRender
 import com.huanchengfly.tieba.post.ui.common.theme.utils.ThemeUtils
 import com.huanchengfly.tieba.post.ui.page.thread.SubPostItemData
+import com.huanchengfly.tieba.post.ui.utils.attachSubPostPhotoViewData
 import com.huanchengfly.tieba.post.ui.utils.getPhotoViewData
 import com.huanchengfly.tieba.post.utils.EmoticonManager
 import com.huanchengfly.tieba.post.utils.EmoticonUtil.emoticonString
@@ -219,6 +220,13 @@ private val PbContent.picUrl: String
 val List<PbContent>.plainText: String
     get() = renders.joinToString("\n") { it.toString() }
 
+private fun parseBsize(bsize: String, fallbackWidth: Int = 0, fallbackHeight: Int = 0): Pair<Int, Int> {
+    val parts = bsize.split(",")
+    val w = parts.getOrNull(0)?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: fallbackWidth.takeIf { it > 0 } ?: 1
+    val h = parts.getOrNull(1)?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: fallbackHeight.takeIf { it > 0 } ?: 1
+    return w to h
+}
+
 @OptIn(ExperimentalTextApi::class)
 val List<PbContent>.renders: ImmutableList<PbContentRender>
     get() {
@@ -261,8 +269,7 @@ val List<PbContent>.renders: ImmutableList<PbContentRender>
                 }
 
                 3 -> {
-                    val width = it.bsize.split(",")[0].toInt()
-                    val height = it.bsize.split(",")[1].toInt()
+                    val (width, height) = parseBsize(it.bsize, it.width, it.height)
                     renders.add(
                         PicContentRender(
                             picUrl = it.picUrl,
@@ -298,8 +305,7 @@ val List<PbContent>.renders: ImmutableList<PbContentRender>
 
                 5 -> {
                     if (it.src.isNotBlank()) {
-                        val width = it.bsize.split(",")[0].toInt()
-                        val height = it.bsize.split(",")[1].toInt()
+                        val (width, height) = parseBsize(it.bsize, it.width, it.height)
                         renders.add(
                             VideoContentRender(
                                 videoUrl = it.link,
@@ -348,8 +354,7 @@ val List<PbContent>.renders: ImmutableList<PbContentRender>
                             )
                         )
                     } else {
-                        val width = it.bsize.split(",")[0].toInt()
-                        val height = it.bsize.split(",")[1].toInt()
+                        val (width, height) = parseBsize(it.bsize, it.width, it.height)
                         renders.add(
                             PicContentRender(
                                 picUrl = it.src,
@@ -401,16 +406,30 @@ val Post.subPostContents: ImmutableList<AnnotatedString>
         ?.toImmutableList()
         ?: persistentListOf()
 
+val SubPostList.contentRenders: ImmutableList<PbContentRender>
+    get() = attachSubPostPhotoViewData(content.renders, postId = id)
+
 val Post.subPosts: ImmutableList<SubPostItemData>
-    get() = sub_post_list?.sub_post_list?.map {
+    get() = sub_post_list?.sub_post_list?.map { subPost ->
+        val attachedRenders = subPost.contentRenders
+        val mediaRenders = attachedRenders.filter {
+            it is PicContentRender || it is MemeContentRender
+        }.toImmutableList()
         SubPostItemData(
-            it.wrapImmutable(),
-            it.getContentText(origin_thread_info?.author?.id)
+            subPost = subPost.wrapImmutable(),
+            subPostContent = subPost.getContentText(
+                threadAuthorId = origin_thread_info?.author?.id,
+                renders = attachedRenders,
+            ),
+            mediaRenders = mediaRenders,
         )
     }?.toImmutableList() ?: persistentListOf()
 
 @OptIn(ExperimentalTextApi::class)
-fun SubPostList.getContentText(threadAuthorId: Long? = null): AnnotatedString {
+fun SubPostList.getContentText(
+    threadAuthorId: Long? = null,
+    renders: List<PbContentRender> = content.renders,
+): AnnotatedString {
     val context = App.INSTANCE
     val accentColor = Color(ThemeUtils.getColorByAttr(context, R.attr.colorNewPrimary))
 
@@ -437,7 +456,7 @@ fun SubPostList.getContentText(threadAuthorId: Long? = null): AnnotatedString {
         }
     }
 
-    val contentStrings = content.renders.map { it.toAnnotationString() }
-
-    return userNameString + contentStrings.reduce { acc, annotatedString -> acc + annotatedString }
+    val contentStrings = renders.map { it.toAnnotationString() }.filter { it.isNotEmpty() }
+    val body = contentStrings.fold(AnnotatedString("")) { acc, annotatedString -> acc + annotatedString }
+    return userNameString + body
 }

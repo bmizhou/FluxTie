@@ -77,6 +77,10 @@ import com.huanchengfly.tieba.post.arch.GlobalEvent
 import com.huanchengfly.tieba.post.arch.collectPartialAsState
 import com.huanchengfly.tieba.post.arch.onGlobalEvent
 import com.huanchengfly.tieba.post.arch.pageViewModel
+import com.huanchengfly.tieba.post.ui.common.anim.SharedForumTransitionTracker
+import com.huanchengfly.tieba.post.ui.common.anim.SharedSearchTransitionTracker
+import com.huanchengfly.tieba.post.ui.common.anim.sharedForumCardBounds
+import com.huanchengfly.tieba.post.ui.common.anim.sharedSearchBarBounds
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.theme.compose.pullRefreshIndicator
 import com.huanchengfly.tieba.post.ui.page.LocalNavigator
@@ -139,6 +143,7 @@ fun SearchBox(
     modifier: Modifier = Modifier,
     backgroundColor: Color = ExtendedTheme.colors.topBarSurface,
     contentColor: Color = ExtendedTheme.colors.onTopBarSurface,
+    sharedSource: String? = null,
     onClick: () -> Unit,
 ) {
     Box(
@@ -152,6 +157,11 @@ fun SearchBox(
             shape = RoundedCornerShape(6.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (!sharedSource.isNullOrEmpty()) {
+                        Modifier.sharedSearchBarBounds(sharedSource, cornerRadius = 6.dp)
+                    } else Modifier
+                )
                 .debounceClickable(onClick = onClick)
         ) {
             Row(
@@ -336,10 +346,21 @@ private fun ForumItem(
     onAddTopForum: (HomeUiState.Forum) -> Unit,
     onDeleteTopForum: (HomeUiState.Forum) -> Unit,
     isTopForum: Boolean = false,
+    sharedSource: String = if (isTopForum) "home_top" else "home_list",
 ) {
     val context = LocalContext.current
     val menuState = rememberMenuState()
     LongClickMenu(
+        modifier = Modifier
+            .padding(horizontal = if (listSingle) 10.dp else 4.dp, vertical = 3.dp)
+            .sharedForumCardBounds(
+                forumName = item.forumName,
+                source = sharedSource,
+                cornerRadius = 12.dp,
+            )
+            .clip(RoundedCornerShape(12.dp))
+            .background(ExtendedTheme.colors.card),
+        shape = RoundedCornerShape(12.dp),
         menuContent = {
             ForumItemMenuContent(
                 menuState = menuState,
@@ -487,7 +508,11 @@ fun HomePage(
                 .padding(contentPaddings)
         ) {
             Column {
-                SearchBox(modifier = Modifier.padding(bottom = 4.dp)) {
+                SearchBox(
+                    modifier = Modifier.padding(bottom = 4.dp),
+                    sharedSource = "home_search_bar",
+                ) {
+                    SharedSearchTransitionTracker.markOpened("home_search_bar")
                     navigator.navigate(SearchPageDestination)
                 }
                 StateScreen(
@@ -623,6 +648,13 @@ fun HomePage(
                                     item,
                                     listSingle,
                                     onClick = {
+                                        SharedForumTransitionTracker.markOpened(
+                                            it.forumName,
+                                            SharedForumTransitionTracker.buildKey(
+                                                "home_top",
+                                                it.forumName
+                                            )
+                                        )
                                         navigator.navigate(ForumPageDestination(it.forumName))
                                     },
                                     onUnfollow = {
@@ -656,6 +688,13 @@ fun HomePage(
                                 item,
                                 listSingle,
                                 onClick = {
+                                    SharedForumTransitionTracker.markOpened(
+                                        it.forumName,
+                                        SharedForumTransitionTracker.buildKey(
+                                            "home_list",
+                                            it.forumName
+                                        )
+                                    )
                                     navigator.navigate(ForumPageDestination(it.forumName))
                                 },
                                 onUnfollow = {

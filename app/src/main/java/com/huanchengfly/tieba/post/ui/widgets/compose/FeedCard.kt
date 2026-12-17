@@ -119,7 +119,10 @@ import com.huanchengfly.tieba.post.arch.ImmutableHolder
 import com.huanchengfly.tieba.post.arch.wrapImmutable
 import com.huanchengfly.tieba.post.findActivity
 import com.huanchengfly.tieba.post.goToActivity
+import com.huanchengfly.tieba.post.ui.common.anim.LocalSharedTransitionSource
 import com.huanchengfly.tieba.post.ui.common.anim.MotionTokens
+import com.huanchengfly.tieba.post.ui.common.anim.SharedThreadTransitionTracker
+import com.huanchengfly.tieba.post.ui.common.anim.sharedThreadCardBounds
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.windowsizeclass.WindowWidthSizeClass
 import com.huanchengfly.tieba.post.ui.page.photoview.PhotoViewActivity
@@ -318,6 +321,7 @@ fun Card(
     action: @Composable (ColumnScope.() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
+    sharedThreadId: Long? = null,
 ) {
     val cardModifier =
         if (onClick != null) Modifier.debounceClickable(onClick = onClick) else Modifier
@@ -337,6 +341,11 @@ fun Card(
             .then(modifier)
             // 卡片统一左右边距:上下由列表 spacedBy、左右由此处统一提供
             .padding(horizontal = outerHorizontalPadding)
+            .then(
+                if (sharedThreadId != null) {
+                    Modifier.sharedThreadCardBounds(sharedThreadId, cardCorner)
+                } else Modifier
+            )
             .clip(RoundedCornerShape(cardCorner))
             .background(ExtendedTheme.colors.card)
             // hairline 描边:与背景拉开卡片边界(M3 tonal 语言,无阴影)
@@ -1180,12 +1189,23 @@ fun FeedCard(
     onClickUser: (User) -> Unit = {},
     onClickForum: (SimpleForum) -> Unit = {},
     onClickOriginThread: (OriginThreadInfo) -> Unit = {},
+    showForumInfo: Boolean = true,
     dislikeAction: @Composable () -> Unit = {},
 ) {
+    val sharedSource = LocalSharedTransitionSource.current
+    val threadId = item.get { threadId }
+    val markSharedTransition = {
+        if (!sharedSource.isNullOrEmpty() && threadId > 0L) {
+            SharedThreadTransitionTracker.markOpened(
+                threadId,
+                SharedThreadTransitionTracker.buildKey(sharedSource, threadId)
+            )
+        }
+    }
     Card(
         header = {
-            // 吧名模式：头部显示所在吧而非作者（issue #13）
-            val showForumName = LocalContext.current.appPreferences.feedCardShowForumName
+            // 吧名模式：头部显示所在吧而非作者（issue #13）；贴吧内部列表不重复展示本吧名
+            val showForumName = showForumInfo && LocalContext.current.appPreferences.feedCardShowForumName
             val author = remember(item) { item.getNullableImmutable { author } }
             if (showForumName) {
                 val forumInfo = remember(item) { item.getNullableImmutable { forumInfo } }
@@ -1239,8 +1259,8 @@ fun FeedCard(
                     )
                 }
 
-            // 吧名模式下头部已展示所在吧，底部吧信息条隐藏
-            if (!LocalContext.current.appPreferences.feedCardShowForumName) {
+            // 贴吧内部列表或吧名模式下隐藏底部所属贴吧条
+            if (showForumInfo && !LocalContext.current.appPreferences.feedCardShowForumName) {
                 ThreadForumInfo(item = item, onClick = onClickForum)
             }
         },
@@ -1257,7 +1277,10 @@ fun FeedCard(
 
                 ThreadReplyBtn(
                     replyNum = item.get { replyNum }.toString(),
-                    onClick = { onClickReply(item.get()) },
+                    onClick = {
+                        markSharedTransition()
+                        onClickReply(item.get())
+                    },
                     modifier = Modifier.weight(1f)
                 )
 
@@ -1269,8 +1292,12 @@ fun FeedCard(
                 )
             }
         },
-        onClick = { onClick(item.get()) },
+        onClick = {
+            markSharedTransition()
+            onClick(item.get())
+        },
         modifier = modifier,
+        sharedThreadId = threadId,
     )
 }
 
@@ -1287,6 +1314,16 @@ fun FeedCard(
     onClickForum: (name: String) -> Unit = {},
     onClickOriginThread: (OriginThreadInfo) -> Unit = {},
 ) {
+    val sharedSource = LocalSharedTransitionSource.current
+    val threadId = item.get { threadInfo.threadId }
+    val markSharedTransition = {
+        if (!sharedSource.isNullOrEmpty() && threadId > 0L) {
+            SharedThreadTransitionTracker.markOpened(
+                threadId,
+                SharedThreadTransitionTracker.buildKey(sharedSource, threadId)
+            )
+        }
+    }
     Card(
         header = {
             // 吧名模式：头部显示所在吧而非作者（issue #13）
@@ -1344,7 +1381,10 @@ fun FeedCard(
 
                 ThreadReplyBtn(
                     replyNum = item.get { threadInfo.replyNum }.toString(),
-                    onClick = { onClickReply(item.get()) },
+                    onClick = {
+                        markSharedTransition()
+                        onClickReply(item.get())
+                    },
                     modifier = Modifier.weight(1f)
                 )
 
@@ -1356,8 +1396,12 @@ fun FeedCard(
                 )
             }
         },
-        onClick = { onClick(item.get()) },
+        onClick = {
+            markSharedTransition()
+            onClick(item.get())
+        },
         modifier = modifier,
+        sharedThreadId = threadId,
     )
 }
 
@@ -1372,6 +1416,16 @@ fun FeedCard(
     onClickForum: (name: String) -> Unit = {},
     onClickOriginThread: (OriginThreadInfo) -> Unit = {},
 ) {
+    val sharedSource = LocalSharedTransitionSource.current
+    val threadId = item.get { thread_id }
+    val markSharedTransition = {
+        if (!sharedSource.isNullOrEmpty() && threadId > 0L) {
+            SharedThreadTransitionTracker.markOpened(
+                threadId,
+                SharedThreadTransitionTracker.buildKey(sharedSource, threadId)
+            )
+        }
+    }
     Card(
         header = {
             // 吧名模式：头部显示所在吧而非作者（issue #13）
@@ -1446,7 +1500,10 @@ fun FeedCard(
 
                 ThreadReplyBtn(
                     replyNum = item.get { reply_num }.toString(),
-                    onClick = { onClickReply(item.get()) },
+                    onClick = {
+                        markSharedTransition()
+                        onClickReply(item.get())
+                    },
                     modifier = Modifier.weight(1f)
                 )
 
@@ -1458,8 +1515,12 @@ fun FeedCard(
                 )
             }
         },
-        onClick = { onClick(item.get()) },
+        onClick = {
+            markSharedTransition()
+            onClick(item.get())
+        },
         modifier = modifier,
+        sharedThreadId = threadId,
     )
 }
 

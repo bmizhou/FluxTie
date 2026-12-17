@@ -141,6 +141,7 @@ data class PicContentRender(
         val widthFraction =
             if (LocalWindowSizeClass.current.widthSizeClass == WindowWidthSizeClass.Compact) 1f else 0.5f
         val context = LocalContext.current
+        val ratio = if (width > 0 && height > 0) (width * 1f / height).coerceIn(0.25f, 4f) else 1f
 
         NetworkImage(
             imageUri = picUrl,
@@ -149,7 +150,7 @@ data class PicContentRender(
                 .focusable()
                 .clip(RoundedCornerShape(context.appPreferences.radius.dp))
                 .fillMaxWidth(widthFraction)
-                .aspectRatio(width * 1f / height),
+                .aspectRatio(ratio),
             photoViewData = photoViewData,
             contentScale = ContentScale.Crop
         )
@@ -185,17 +186,22 @@ data class MemeContentRender(
     val width: Int,
     val height: Int,
     val picId: Long,
+    val photoViewData: PhotoViewData? = null,
 ) : PbContentRender {
     @Composable
     override fun Render() {
         val ratio = if (width > 0 && height > 0) width * 1f / height else 1f
-        AsyncImage(
+        val context = LocalContext.current
+        NetworkImage(
             imageUri = picUrl,
             contentDescription = stringResource(id = R.string.emoticon, ""),
             modifier = Modifier
+                .clip(RoundedCornerShape(context.appPreferences.radius.dp.coerceAtMost(8.dp)))
                 .height(100.dp)
                 .aspectRatio(ratio.coerceIn(0.5f, 2f)),
-            contentScale = ContentScale.Fit
+            photoViewData = photoViewData,
+            contentScale = ContentScale.Fit,
+            skipNetworkCheck = true,
         )
     }
 

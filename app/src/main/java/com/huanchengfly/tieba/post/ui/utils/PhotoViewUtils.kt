@@ -6,7 +6,11 @@ import com.huanchengfly.tieba.post.api.models.protos.ThreadInfo
 import com.huanchengfly.tieba.post.models.LoadPicPageData
 import com.huanchengfly.tieba.post.models.PhotoViewData
 import com.huanchengfly.tieba.post.models.PicItem
+import com.huanchengfly.tieba.post.ui.common.MemeContentRender
+import com.huanchengfly.tieba.post.ui.common.PbContentRender
+import com.huanchengfly.tieba.post.ui.common.PicContentRender
 import com.huanchengfly.tieba.post.utils.ImageUtil
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
@@ -99,4 +103,82 @@ fun getPhotoViewData(
         }.toImmutableList(),
         index = index
     )
+}
+
+/**
+ * 为楼中楼内容中的图片与表情包绑定本地定长 [PhotoViewData]（data = null），
+ * 支持直接点击进入 PhotoViewActivity 放大查看、保存及同条楼中楼多图左右滑动。
+ */
+fun attachSubPostPhotoViewData(
+    renders: ImmutableList<PbContentRender>,
+    postId: Long? = null,
+): ImmutableList<PbContentRender> {
+    val picItems = mutableListOf<PicItem>()
+    renders.forEach { render ->
+        when (render) {
+            is PicContentRender -> {
+                val origin = render.originUrl.ifBlank { render.picUrl }
+                picItems.add(
+                    PicItem(
+                        picId = render.picId.ifBlank { ImageUtil.getPicId(origin) },
+                        picIndex = picItems.size + 1,
+                        url = render.picUrl.ifBlank { origin },
+                        originUrl = origin,
+                        showOriginBtn = render.showOriginBtn,
+                        originSize = render.originSize,
+                        postId = postId,
+                        width = render.width,
+                        height = render.height,
+                    )
+                )
+            }
+
+            is MemeContentRender -> {
+                picItems.add(
+                    PicItem(
+                        picId = render.picId.takeIf { it > 0L }?.toString()
+                            ?: ImageUtil.getPicId(render.picUrl),
+                        picIndex = picItems.size + 1,
+                        url = render.picUrl,
+                        originUrl = render.picUrl,
+                        showOriginBtn = false,
+                        originSize = 0,
+                        postId = postId,
+                        width = render.width,
+                        height = render.height,
+                    )
+                )
+            }
+        }
+    }
+    if (picItems.isEmpty()) return renders
+    val immutableItems = picItems.toImmutableList()
+    var mediaIndex = 0
+    return renders.map { render ->
+        when (render) {
+            is PicContentRender -> {
+                val idx = mediaIndex++
+                render.copy(
+                    photoViewData = PhotoViewData(
+                        data = null,
+                        picItems = immutableItems,
+                        index = idx,
+                    )
+                )
+            }
+
+            is MemeContentRender -> {
+                val idx = mediaIndex++
+                render.copy(
+                    photoViewData = PhotoViewData(
+                        data = null,
+                        picItems = immutableItems,
+                        index = idx,
+                    )
+                )
+            }
+
+            else -> render
+        }
+    }.toImmutableList()
 }

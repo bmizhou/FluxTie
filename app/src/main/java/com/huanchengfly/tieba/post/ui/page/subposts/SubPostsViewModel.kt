@@ -82,7 +82,7 @@ class SubPostsViewModel @Inject constructor() :
                     val subPosts = response.data_?.subpost_list.orEmpty().map {
                         SubPostItemData(
                             it.wrapImmutable(),
-                            it.content.renders.toImmutableList(),
+                            it.contentRenders,
                         )
                     }.toImmutableList()
                     SubPostsPartialChange.Load.Success(
@@ -109,7 +109,7 @@ class SubPostsViewModel @Inject constructor() :
                     val subPosts = response.data_?.subpost_list.orEmpty().map {
                         SubPostItemData(
                             it.wrapImmutable(),
-                            it.content.renders.toImmutableList(),
+                            it.contentRenders,
                         )
                     }.toImmutableList()
                     SubPostsPartialChange.LoadMore.Success(

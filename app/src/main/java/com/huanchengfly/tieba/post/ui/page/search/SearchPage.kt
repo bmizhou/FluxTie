@@ -1,5 +1,7 @@
 package com.huanchengfly.tieba.post.ui.page.search
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -47,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -54,6 +58,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -69,10 +76,14 @@ import com.huanchengfly.tieba.post.arch.emitGlobalEventSuspend
 import com.huanchengfly.tieba.post.arch.onEvent
 import com.huanchengfly.tieba.post.arch.pageViewModel
 import com.huanchengfly.tieba.post.models.database.SearchHistory
+import com.huanchengfly.tieba.post.ui.common.anim.ProvideAnimatedVisibilityScope
+import com.huanchengfly.tieba.post.ui.common.anim.SharedSearchTransitionTracker
+import com.huanchengfly.tieba.post.ui.common.anim.sharedSearchPageBounds
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.theme.compose.TiebaLiteTheme
 import com.huanchengfly.tieba.post.ui.page.ProvideNavigator
 import com.huanchengfly.tieba.post.ui.page.destinations.SearchPageDestination
+import com.huanchengfly.tieba.post.ui.page.photoview.LocalPhotoViewerController
 import com.huanchengfly.tieba.post.ui.page.search.forum.SearchForumPage
 import com.huanchengfly.tieba.post.ui.page.search.thread.SearchThreadPage
 import com.huanchengfly.tieba.post.ui.page.search.thread.SearchThreadSortType
@@ -122,6 +133,7 @@ data class SearchPageItem(
 @Composable
 fun SearchPage(
     navigator: DestinationsNavigator,
+    animatedVisibilityScope: AnimatedVisibilityScope,
     viewModel: SearchViewModel = pageViewModel<SearchUiIntent, SearchViewModel>(
         listOf(SearchUiIntent.Init)
     ),
@@ -162,6 +174,26 @@ fun SearchPage(
     LaunchedEffect(keyword) {
         if (keyword.isNotEmpty() && keyword != inputKeyword) {
             inputKeyword = keyword
+        }
+    }
+
+    val sharedSearchKey = rememberSaveable {
+        SharedSearchTransitionTracker.latestKey().orEmpty()
+    }.takeIf { it.isNotEmpty() }
+    val isPhotoViewerOpen = LocalPhotoViewerController.current?.activeRequest != null
+    BackHandler(enabled = sharedSearchKey != null && isKeywordEmpty && !isPhotoViewerOpen) {
+        navigator.navigateUp()
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, sharedSearchKey) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_DESTROY && sharedSearchKey != null) {
+                SharedSearchTransitionTracker.release(sharedSearchKey)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -234,8 +266,13 @@ fun SearchPage(
         }
     }
     val pagerState = rememberPagerState { pages.size }
-    MyScaffold(
-        topBar = {
+    ProvideAnimatedVisibilityScope(animatedVisibilityScope) {
+        MyScaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .sharedSearchPageBounds(sharedSearchKey)
+                .background(ExtendedTheme.colors.background),
+            topBar = {
             TopAppBarContainer(
                 topBar = {
                     Box(
@@ -311,6 +348,7 @@ fun SearchPage(
                     }
                 }
             }
+        }
         }
     }
 }

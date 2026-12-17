@@ -89,6 +89,9 @@ import com.huanchengfly.tieba.post.models.PhotoViewData
 import com.huanchengfly.tieba.post.models.PicItem
 import com.huanchengfly.tieba.post.models.database.Block
 import com.huanchengfly.tieba.post.toastShort
+import androidx.compose.animation.AnimatedVisibilityScope
+import com.huanchengfly.tieba.post.ui.common.anim.ProvideAnimatedVisibilityScope
+import com.huanchengfly.tieba.post.ui.common.anim.ProvideSharedTransitionSource
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.theme.compose.TiebaLiteTheme
 import com.huanchengfly.tieba.post.ui.common.windowsizeclass.WindowWidthSizeClass
@@ -143,6 +146,7 @@ import kotlin.math.min
 fun UserProfilePage(
     uid: Long,
     navigator: DestinationsNavigator,
+    animatedVisibilityScope: AnimatedVisibilityScope,
     viewModel: UserProfileViewModel = pageViewModel(),
 ) {
     val account = LocalAccount.current
@@ -196,6 +200,8 @@ fun UserProfilePage(
     )
 
     ProvideNavigator(navigator = navigator) {
+        ProvideAnimatedVisibilityScope(animatedVisibilityScope) {
+        ProvideSharedTransitionSource("user_$uid") {
         StateScreen(
             modifier = Modifier.fillMaxSize(),
             isEmpty = isEmpty,
@@ -230,6 +236,8 @@ fun UserProfilePage(
                     onSetUserBlack = { viewModel.send(UserProfileUiIntent.GetUserBlackInfo(uid)) },
                 )
             }
+        }
+        }
         }
     }
 }

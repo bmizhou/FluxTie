@@ -321,7 +321,8 @@ private fun ThreadRow(
                     onClickReply = onItemReplyClicked,
                     onAgree = onAgree,
                     onClickOriginThread = onOriginThreadClicked,
-                    onClickUser = onUserClicked
+                    onClickUser = onUserClicked,
+                    showForumInfo = false,
                 )
             }
         }

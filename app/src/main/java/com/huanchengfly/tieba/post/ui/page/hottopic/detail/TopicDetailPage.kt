@@ -61,6 +61,9 @@ import com.huanchengfly.tieba.post.arch.pageViewModel
 import com.huanchengfly.tieba.post.arch.wrapImmutable
 import com.huanchengfly.tieba.post.ui.page.LocalNavigator
 import com.huanchengfly.tieba.post.ui.page.ProvideNavigator
+import androidx.compose.animation.AnimatedVisibilityScope
+import com.huanchengfly.tieba.post.ui.common.anim.ProvideAnimatedVisibilityScope
+import com.huanchengfly.tieba.post.ui.common.anim.ProvideSharedTransitionSource
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.theme.compose.loadMoreIndicator
 import com.huanchengfly.tieba.post.ui.page.destinations.ForumPageDestination
@@ -109,6 +112,7 @@ fun TopicDetailPage(
     topicId: Long,
     topicName: String,
     navigator: DestinationsNavigator,
+    animatedVisibilityScope: AnimatedVisibilityScope,
     rank: Int = 0,
     tag: Int = 0,
     viewModel: TopicDetailViewModel = pageViewModel()
@@ -175,6 +179,8 @@ fun TopicDetailPage(
     }
 
     ProvideNavigator(navigator = navigator) {
+        ProvideAnimatedVisibilityScope(animatedVisibilityScope) {
+        ProvideSharedTransitionSource("topic_$topicId") {
         StateScreen(
             modifier = Modifier.fillMaxSize(),
             isEmpty = topicInfo == null,
@@ -389,6 +395,8 @@ fun TopicDetailPage(
                     }
                 }
             }
+        }
+        }
         }
     }
 }
