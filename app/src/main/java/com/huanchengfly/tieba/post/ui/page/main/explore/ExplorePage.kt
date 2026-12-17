@@ -230,7 +230,7 @@ fun ExplorePage() {
 
     val loggedIn = remember(account) { account != null }
 
-    val pages = remember {
+    val pages = remember(loggedIn) {
         listOfNotNull(
             if (loggedIn) ExplorePageItem(
                 "concern",
@@ -252,8 +252,15 @@ fun ExplorePage() {
             ),
         ).toImmutableList()
     }
-    val pagerState = rememberPagerState(initialPage = if (account != null) 1 else 0) { pages.size }
+    val pagerState = rememberPagerState(initialPage = if (loggedIn) 1 else 0) { pages.size }
     val coroutineScope = rememberCoroutineScope()
+
+    androidx.compose.runtime.LaunchedEffect(loggedIn) {
+        val target = pages.indexOfFirst { it.id == "personalized" }.coerceAtLeast(0)
+        if (pagerState.currentPage >= pages.size) {
+            pagerState.scrollToPage(target)
+        }
+    }
 
     onGlobalEvent<GlobalEvent.Refresh>(
         filter = { it.key == "explore" }
